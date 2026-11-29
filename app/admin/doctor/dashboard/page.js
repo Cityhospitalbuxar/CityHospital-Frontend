@@ -8,8 +8,9 @@ import {
   RefreshCw, Search, Stethoscope, UserRound, Users, X, AlertCircle,
   Phone, Hash, ChevronRight, ClipboardList, Save, Plus, Trash2,
   HeartPulse, Pill, FlaskConical, CalendarClock, Eye, ClipboardCheck,
-  BedDouble, AlertTriangle,
+  BedDouble, AlertTriangle, Printer,
 } from "lucide-react";
+import { FinalPrescriptionPrint } from "../../../component/PrintTemplates";
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000").replace(/\/$/, "");
 
@@ -85,8 +86,35 @@ export default function DoctorDashboardPage() {
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState("");
   const [formMessage, setFormMessage] = useState("");
+  const [finalPrintConsultation, setFinalPrintConsultation] = useState(null);
+  const [printLoadingId, setPrintLoadingId] = useState("");
 
   const token = () => typeof window !== "undefined" ? sessionStorage.getItem("doctorToken") : null;
+
+  useEffect(() => {
+    if (!finalPrintConsultation) return;
+    const timer = setTimeout(() => window.print(), 250);
+    const clear = () => setFinalPrintConsultation(null);
+    window.addEventListener("afterprint", clear);
+    return () => { clearTimeout(timer); window.removeEventListener("afterprint", clear); };
+  }, [finalPrintConsultation]);
+
+  async function printFinalPrescription(appointment) {
+    const appointmentId = firstValue(appointment?._id, appointment?.id, appointment?.appointmentId?._id);
+    if (!appointmentId) return;
+    setPrintLoadingId(appointmentId); setError("");
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/doctor/consultations/appointment/${encodeURIComponent(appointmentId)}`, {
+        headers: { Authorization: `Bearer ${token()}`, Accept: "application/json" }, cache: "no-store",
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success || data.consultation?.status !== "FINALIZED") {
+        throw new Error(data.message || "Finalized prescription is not available.");
+      }
+      setFinalPrintConsultation(data.consultation);
+    } catch (err) { setError(err instanceof Error ? err.message : "Unable to load prescription."); }
+    finally { setPrintLoadingId(""); }
+  }
 
   const loadAdmissions = useCallback(async () => {
     const currentToken = typeof window !== "undefined" ? sessionStorage.getItem("doctorToken") : null;
@@ -450,7 +478,7 @@ export default function DoctorDashboardPage() {
                   <td className="px-6 py-4"><div className="text-slate-600">{formatTime(getAppointmentTime(item))}</div><div className="mt-1 text-xs text-slate-400">{formatDate(getAppointmentDate(item))}</div></td>
                   <td className="px-6 py-4"><span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${statusClass(status)}`}>{String(status).replaceAll("_", " ")}</span></td>
                   <td className="px-6 py-4"><div className="flex flex-col items-start gap-1"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${item.feePayment?.status === "PAID" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>{item.feePayment?.status === "PAID" ? "PAID" : "NOT PAID"}</span><span className="text-xs text-slate-500">{item.feePayment?.amount ? `₹${Number(item.feePayment.amount).toLocaleString("en-IN")}` : "Amount not set"}{item.feePayment?.method ? ` · ${item.feePayment.method}` : ""}</span></div></td>
-                  <td className="px-6 py-4"><div className="flex justify-end gap-2"><button onClick={() => openAdmission(item)} className="inline-flex items-center gap-1 rounded-lg border border-[#84b3ce] px-3 py-2 text-sm text-[#16587b] transition hover:bg-[#eaf3f8]"><BedDouble size={15} />Admit</button><button onClick={() => openHistory(item)} className="inline-flex items-center gap-1 rounded-lg border border-[#dceaf1] px-3 py-2 text-sm text-[#16587b] transition hover:border-[#16587b] hover:bg-[#eaf3f8]"><Eye size={15} />History</button>{!isCompleted && <button onClick={() => openConsultation(item)} className="inline-flex items-center gap-1 rounded-lg bg-[#16587b] px-3 py-2 text-sm text-white transition hover:-translate-y-0.5 hover:bg-[#123b50] hover:shadow-sm"><Stethoscope size={15} />{String(status).toUpperCase() === "IN_CONSULTATION" ? "Continue" : "Start consultation"}</button>}</div></td>
+                  <td className="px-6 py-4"><div className="flex justify-end gap-2">{isCompleted && <button type="button" disabled={printLoadingId === (item._id || item.id)} onClick={() => printFinalPrescription(item)} className="inline-flex items-center gap-1 rounded-lg border border-[#a9002d] px-3 py-2 text-sm font-medium text-[#a9002d] hover:bg-red-50 disabled:opacity-60"><Printer size={15}/>{printLoadingId === (item._id || item.id) ? "Loading…" : "Print Rx"}</button>}<button onClick={() => openAdmission(item)} className="inline-flex items-center gap-1 rounded-lg border border-[#84b3ce] px-3 py-2 text-sm text-[#16587b] transition hover:bg-[#eaf3f8]"><BedDouble size={15} />Admit</button><button onClick={() => openHistory(item)} className="inline-flex items-center gap-1 rounded-lg border border-[#dceaf1] px-3 py-2 text-sm text-[#16587b] transition hover:border-[#16587b] hover:bg-[#eaf3f8]"><Eye size={15} />History</button>{!isCompleted && <button onClick={() => openConsultation(item)} className="inline-flex items-center gap-1 rounded-lg bg-[#16587b] px-3 py-2 text-sm text-white transition hover:-translate-y-0.5 hover:bg-[#123b50] hover:shadow-sm"><Stethoscope size={15} />{String(status).toUpperCase() === "IN_CONSULTATION" ? "Continue" : "Start consultation"}</button>}</div></td>
                 </tr>;
               })}</tbody></table></div>
           )}
@@ -469,13 +497,14 @@ export default function DoctorDashboardPage() {
         <p className="mt-6 text-center text-xs text-slate-400">City Hospital · Authorized clinical access only</p>
       </div>
 
+      {finalPrintConsultation && <FinalPrescriptionPrint consultation={finalPrintConsultation} />}
       {selectedAppointment && <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-5" onMouseDown={(event) => { if (event.target === event.currentTarget) closePanel(); }}>
         <section className="flex max-h-[96vh] w-full max-w-5xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
           <div className="flex items-center justify-between border-b border-[#dceaf1] bg-white px-5 py-4 sm:px-6"><div><div className="flex items-center gap-2 text-[#16587b]"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#eaf3f8]">{panelMode === "history" ? <ClipboardList size={17} /> : <Stethoscope size={17} />}</span><h2 className="text-base font-bold tracking-tight">{panelMode === "history" ? "Patient history" : "Consultation record"}</h2></div><p className="mt-1 text-xs text-slate-500">{firstValue(getPatient(selectedAppointment).name, selectedAppointment.patientName, "Selected patient")} · {formatDate(getAppointmentDate(selectedAppointment))}</p></div><button onClick={closePanel} className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-[#123b50]" aria-label="Close panel"><X size={20} /></button></div>
           <div className="overflow-y-auto p-4 sm:p-6">
             {panelMode === "history" ? <>
               {historyLoading ? <div className="flex items-center justify-center gap-2 py-14 text-sm text-slate-500"><RefreshCw size={17} className="animate-spin" />Loading patient history…</div> : historyError ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">{historyError}</div> : patientHistory ? <PatientHistoryView history={patientHistory} appointment={selectedAppointment} onConsult={() => openConsultation(selectedAppointment)} /> : null}
-            </> : <ConsultationForm form={form} updateForm={updateForm} updateMedicine={updateMedicine} addMedicine={() => updateForm("medicines", [...form.medicines, blankMedicine()])} removeMedicine={(index) => updateForm("medicines", form.medicines.filter((_, i) => i !== index))} loading={formLoading} error={formError} message={formMessage} status={consultationStatus} onSave={() => saveConsultation(false)} onFinalize={() => saveConsultation(true)} patient={getPatient(selectedAppointment)} appointment={selectedAppointment} />}
+            </> : <ConsultationForm form={form} updateForm={updateForm} updateMedicine={updateMedicine} addMedicine={() => updateForm("medicines", [...form.medicines, blankMedicine()])} removeMedicine={(index) => updateForm("medicines", form.medicines.filter((_, i) => i !== index))} loading={formLoading} error={formError} message={formMessage} status={consultationStatus} onSave={() => saveConsultation(false)} onFinalize={() => saveConsultation(true)} patient={getPatient(selectedAppointment)} appointment={selectedAppointment} doctor={doctor} onPrint={() => printFinalPrescription(selectedAppointment)} />}
           </div>
         </section>
       </div>}
@@ -566,7 +595,7 @@ function HistoryVisit({ record }) {
   </div>;
 }
 
-function ConsultationForm({ form, updateForm, updateMedicine, addMedicine, removeMedicine, loading, error, message, status, onSave, onFinalize, patient, appointment }) {
+function ConsultationForm({ form, updateForm, updateMedicine, addMedicine, removeMedicine, loading, error, message, status, onSave, onFinalize, onPrint, patient, appointment }) {
   const completed = status === "FINALIZED";
   return <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f7fafc] p-4"><div><p className="font-medium">{firstValue(patient.name, patient.fullName, appointment.patientName, "Patient")}</p><p className="mt-1 text-xs text-slate-500">Phone: {firstValue(patient.phone, appointment.patientPhone, "Not available")} · Appointment: {formatDate(getAppointmentDate(appointment))}</p></div><span className={`rounded-full px-3 py-1 text-xs font-medium ${completed ? "bg-emerald-50 text-emerald-700" : "bg-blue-50 text-blue-700"}`}>{completed ? "FINALIZED" : status === "DRAFT" ? "DRAFT" : "NEW CONSULTATION"}</span></div>
@@ -580,7 +609,7 @@ function ConsultationForm({ form, updateForm, updateMedicine, addMedicine, remov
       <FormSection icon={Pill} title="Prescription"><div className="space-y-3">{form.medicines.map((medicine, index) => <div key={index} className="rounded-xl border border-[#dceaf1] p-3 sm:p-4"><div className="mb-3 flex items-center justify-between"><p className="text-sm font-medium">Medicine {index + 1}</p>{form.medicines.length > 1 && <button type="button" onClick={() => removeMedicine(index)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-red-600 transition hover:bg-red-50"><Trash2 size={14} />Remove</button>}</div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><Field label="Medicine name"><input value={medicine.medicineName} onChange={(e) => updateMedicine(index, "medicineName", e.target.value)} placeholder="Medicine name" className={inputClass} /></Field><Field label="Strength"><input value={medicine.strength} onChange={(e) => updateMedicine(index, "strength", e.target.value)} placeholder="e.g. 500 mg" className={inputClass} /></Field><Field label="Dose"><input value={medicine.dose} onChange={(e) => updateMedicine(index, "dose", e.target.value)} placeholder="e.g. 1 tablet" className={inputClass} /></Field><Field label="Route"><select value={medicine.route} onChange={(e) => updateMedicine(index, "route", e.target.value)} className={inputClass}><option>Oral</option><option>Topical</option><option>Injection</option><option>Inhalation</option><option>Other</option></select></Field><Field label="Frequency"><input value={medicine.frequency} onChange={(e) => updateMedicine(index, "frequency", e.target.value)} placeholder="e.g. twice daily" className={inputClass} /></Field><Field label="Duration"><input value={medicine.duration} onChange={(e) => updateMedicine(index, "duration", e.target.value)} placeholder="e.g. 5 days" className={inputClass} /></Field><Field label="Timing"><input value={medicine.timing} onChange={(e) => updateMedicine(index, "timing", e.target.value)} placeholder="e.g. after food" className={inputClass} /></Field><Field label="Instructions"><input value={medicine.instructions} onChange={(e) => updateMedicine(index, "instructions", e.target.value)} placeholder="Additional instructions" className={inputClass} /></Field></div></div>)}<button type="button" onClick={addMedicine} className="inline-flex items-center gap-2 rounded-lg border border-[#dceaf1] px-3 py-2 text-sm text-[#16587b] transition hover:border-[#16587b] hover:bg-[#eaf3f8]"><Plus size={15} />Add medicine</button></div></FormSection>
       <FormSection icon={CalendarClock} title="Advice and follow-up"><Field label="Advice / instructions"><textarea value={form.advice} onChange={(e) => updateForm("advice", e.target.value)} rows={3} placeholder="Doctor's advice and patient instructions" className={inputClass + " resize-y"} /></Field><Field label="Follow-up date"><input type="date" value={form.followUpDate} onChange={(e) => updateForm("followUpDate", e.target.value)} className={inputClass} /></Field></FormSection>
     </fieldset>
-    <div className="sticky bottom-0 flex flex-col-reverse gap-2 border-t border-[#dceaf1] bg-white pt-4 sm:flex-row sm:justify-end"><button type="button" disabled={loading} onClick={onSave} className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#dceaf1] px-4 py-2.5 text-sm font-semibold text-[#16587b] transition hover:bg-[#f7fafc] disabled:opacity-60"><Save size={16} />{loading ? "Saving…" : completed ? "Save corrections" : "Save as draft"}</button>{!completed && <button type="button" disabled={loading} onClick={onFinalize} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#16587b] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#123b50] disabled:opacity-60"><CheckCircle2 size={16} />{loading ? "Please wait…" : "Save & finalize"}</button>}</div>
+    <div className="sticky bottom-0 flex flex-col-reverse gap-2 border-t border-[#dceaf1] bg-white pt-4 sm:flex-row sm:justify-end">{completed && <button type="button" onClick={onPrint} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#a9002d] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#8f0026]"><Printer size={16}/>Print Final Prescription</button>}<button type="button" disabled={loading} onClick={onSave} className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#dceaf1] px-4 py-2.5 text-sm font-semibold text-[#16587b] transition hover:bg-[#f7fafc] disabled:opacity-60"><Save size={16} />{loading ? "Saving…" : completed ? "Save corrections" : "Save as draft"}</button>{!completed && <button type="button" disabled={loading} onClick={onFinalize} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#16587b] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#123b50] disabled:opacity-60"><CheckCircle2 size={16} />{loading ? "Please wait…" : "Save & finalize"}</button>}</div>
     <p className="text-xs leading-5 text-slate-400">Enter only clinically verified findings and prescriptions. Finalizing marks the appointment completed. Corrections to finalized records should be limited to authorized clinical staff.</p>
   </div>;
 }
